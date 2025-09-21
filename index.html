@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AI Interview Coach — Hackathon</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    *{box-sizing:border-box;font-family:'Poppins',sans-serif}
+    body{
+      margin:0;
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background:linear-gradient(135deg,#4facfe,#00f2fe);
+      transition:.3s;
+    }
+    body.dark{ background: linear-gradient(135deg,#0f2027,#203a43,#2c5364); color:#fff; }
+
+    .chat-container{
+      width:95%;
+      max-width:1100px;
+      height:90vh;
+      border-radius:18px;
+      display:grid;
+      grid-template-columns:250px 1fr;
+      backdrop-filter: blur(10px);
+      background: rgba(255,255,255,0.12);
+      overflow:hidden;
+      box-shadow:0 10px 40px rgba(0,0,0,0.25);
+    }
+
+    .sidebar{ padding:18px; display:flex; flex-direction:column; gap:10px; border-right:1px solid rgba(255,255,255,0.08) }
+    .sidebar h2{ font-size:1.05rem; margin-bottom:6px }
+    select, button{ padding:10px; border-radius:9px; border:none; font-weight:600; cursor:pointer }
+    select{ background: rgba(255,255,255,0.2) }
+    button{ background:#4facfe; color:#fff }
+    .chat-section{ display:flex; flex-direction:column; height:100% }
+
+    header{ padding:14px; font-weight:600; text-align:center; border-bottom:1px solid rgba(255,255,255,0.06) }
+    #chatbox{ padding:18px; flex:1; overflow:auto; display:flex; flex-direction:column; gap:10px }
+    .message{ padding:12px 14px; border-radius:16px; max-width:72%; word-wrap:break-word; animation:fadeIn .2s ease }
+    .user{ align-self:flex-end; background:#4facfe; color:#fff; border-bottom-right-radius:6px }
+    .ai{ align-self:flex-start; background:rgba(255,255,255,0.18); color:inherit; border-bottom-left-radius:6px }
+    .typing{ display:flex; align-items:center; gap:8px; font-style:italic; opacity:.9 }
+
+    .dots{ display:inline-flex; gap:5px }
+    .dot{ width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,0.9); opacity:.9; animation:jump 1s infinite }
+    .dot:nth-child(2){ animation-delay:.15s } .dot:nth-child(3){ animation-delay:.3s }
+    @keyframes jump{ 0%{ transform:translateY(0) } 50%{ transform:translateY(-6px) } 100%{ transform:translateY(0) } }
+
+    form{ display:flex; gap:10px; padding:12px; border-top:1px solid rgba(255,255,255,0.06) }
+    input[type="text"]{ flex:1; padding:12px; border-radius:10px; border:none; outline:none }
+    button.send{ padding:12px 18px }
+
+    /* small screens */
+    @media (max-width:800px){
+      .chat-container{ grid-template-columns:1fr; height:100vh; border-radius:0 }
+      .sidebar{ order:2; display:flex; flex-direction:row; gap:8px; padding:10px; overflow:auto }
+      header{ padding:12px }
+    }
+
+  </style>
+</head>
+<body>
+  <div class="chat-container">
+    <div class="sidebar">
+      <h2>⚙️ Settings</h2>
+      <label>Role</label>
+      <select id="role">
+        <option>HR</option>
+        <option>Tech Lead</option>
+        <option>Friendly Mentor</option>
+        <option>Strict Interviewer</option>
+      </select>
+
+      <label>Difficulty</label>
+      <select id="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select>
+
+      <button id="setRoleBtn">Set Role</button>
+      <button id="quizBtn">🎲 Quiz Mode</button>
+      <button id="feedbackBtn">📊 Feedback Mode</button>
+      <button id="clearBtn">🔄 Reset Chat</button>
+      <button id="downloadBtn">📥 Download PDF</button>
+      <button id="darkModeBtn">🌙 Toggle Dark Mode</button>
+    </div>
+
+    <div class="chat-section">
+      <header>💼 AI Interview Coach</header>
+      <div id="chatbox" aria-live="polite"></div>
+      <form id="messageForm" autocomplete="off">
+        <input type="text" id="userInput" placeholder="Type your answer or question...">
+        <button type="submit" class="send">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const chatbox = document.getElementById('chatbox');
+    const messageForm = document.getElementById('messageForm');
+    const userInput = document.getElementById('userInput');
+    const setRoleBtn = document.getElementById('setRoleBtn');
+    const quizBtn = document.getElementById('quizBtn');
+    const feedbackBtn = document.getElementById('feedbackBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const darkModeBtn = document.getElementById('darkModeBtn');
+
+    let mode = "normal";
+    let busy = false;
+
+    function addMessage(text, sender = "ai") {
+      const wrapper = document.createElement('div');
+      wrapper.className = `message ${sender}`;
+      const strong = document.createElement('strong');
+      strong.textContent = sender === 'user' ? 'You: ' : (sender === 'ai' ? 'AI: ' : 'System: ');
+      const span = document.createElement('span');
+      span.textContent = ' ' + text;
+      wrapper.appendChild(strong);
+      wrapper.appendChild(span);
+      chatbox.appendChild(wrapper);
+      chatbox.scrollTop = chatbox.scrollHeight;
+    }
+
+    function showTyping() {
+      const typing = document.createElement('div');
+      typing.className = 'message ai typing';
+      typing.id = 'typingIndicator';
+      const dots = document.createElement('span');
+      dots.className = 'dots';
+      dots.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+      const text = document.createElement('span');
+      text.textContent = 'AI is thinking...';
+      typing.appendChild(dots);
+      typing.appendChild(text);
+      chatbox.appendChild(typing);
+      chatbox.scrollTop = chatbox.scrollHeight;
+    }
+
+    function removeTyping() {
+      const t = document.getElementById('typingIndicator');
+      if (t) t.remove();
+    }
+
+    async function sendRequest(payload) {
+      // disable UI while waiting
+      busy = true;
+      document.querySelectorAll('button, select, input').forEach(el => el.disabled = true);
+
+      try {
+        showTyping();
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        removeTyping();
+        const data = await res.json();
+        if (!res.ok) {
+          addMessage(data.response || 'Server error', 'ai');
+        } else {
+          addMessage(data.response || 'No response', 'ai');
+        }
+      } catch (err) {
+        removeTyping();
+        addMessage('Network or server error. Check console.', 'ai');
+        console.error(err);
+      } finally {
+        busy = false;
+        document.querySelectorAll('button, select, input').forEach(el => el.disabled = false);
+      }
+    }
+
+    // Normal submit
+    messageForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const text = userInput.value.trim();
+      if (!text) return;
+      addMessage(text, 'user');
+      userInput.value = '';
+      sendRequest({ message: text, mode: "normal" });
+    });
+
+    // Set role
+    setRoleBtn.addEventListener('click', async () => {
+      if (busy) return;
+      const role = document.getElementById('role').value;
+      const difficulty = document.getElementById('difficulty').value;
+      try {
+        document.querySelectorAll('button, select, input').forEach(el => el.disabled = true);
+        const res = await fetch('/set_role', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ role, difficulty })
+        });
+        const data = await res.json();
+        addMessage(data.response, 'ai');
+      } catch (err) {
+        addMessage('Error setting role', 'ai');
+        console.error(err);
+      } finally {
+        document.querySelectorAll('button, select, input').forEach(el => el.disabled = false);
+      }
+    });
+
+    // Quiz mode
+    quizBtn.addEventListener('click', () => {
+      if (busy) return;
+      mode = "quiz";
+      // send empty message but with mode quiz
+      sendRequest({ message: "", mode: "quiz" });
+      mode = "normal";
+    });
+
+    // Feedback mode
+    feedbackBtn.addEventListener('click', () => {
+      if (busy) return;
+      const answer = prompt("Paste your full interview answer here for feedback:");
+      if (!answer) return;
+      addMessage(answer, 'user');
+      sendRequest({ message: answer, mode: "feedback" });
+    });
+
+    // Clear chat
+    clearBtn.addEventListener('click', async () => {
+      if (busy) return;
+      try {
+        document.querySelectorAll('button, select, input').forEach(el => el.disabled = true);
+        const res = await fetch('/clear', { method: 'POST' });
+        const data = await res.json();
+        chatbox.innerHTML = '';
+        addMessage(data.response, 'ai');
+      } catch (err) {
+        addMessage('Error clearing chat', 'ai');
+        console.error(err);
+      } finally {
+        document.querySelectorAll('button, select, input').forEach(el => el.disabled = false);
+      }
+    });
+
+    // Download PDF
+    downloadBtn.addEventListener('click', () => {
+      if (busy) return;
+      window.open('/download_history', '_blank');
+    });
+
+    // Dark mode
+    darkModeBtn.addEventListener('click', () => {
+      document.body.classList.toggle('dark');
+    });
+
+    // show initial system message
+    addMessage("System initialized. Set a role and start.", "ai");
+  </script>
+</body>
+</html>
